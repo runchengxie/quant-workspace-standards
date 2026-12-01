@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -43,7 +44,7 @@ def snapshot(source):
         locks[name] = digest(target)
     return {'id': source['id'], 'path': str(root),
             'revision': git(root, 'rev-parse', 'HEAD'),
-            'status': git(root, 'status', '--porcelain=v1', '--untracked-files=all'),
+            'status': git(root, 'status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none'),
             'locks': locks}
 
 
@@ -98,6 +99,9 @@ def prepare(raw):
         argv = check.get('argv')
         if not isinstance(argv, list) or not argv or any(not isinstance(a, str) or '\0' in a for a in argv):
             raise ValueError('Check argv must be a nonempty string array')
+        executable = shutil.which(argv[0]) or argv[0]
+        if sys.platform == 'win32' and Path(executable).suffix.lower() in ('.bat', '.cmd'):
+            raise ValueError('Windows batch entry points are not supported; select an interpreter explicitly')
         if type(check.get('required')) is not bool:
             raise ValueError('Each check must explicitly declare required')
         if 'skip_reason' in check and (not isinstance(check['skip_reason'], str) or not check['skip_reason'].strip()):

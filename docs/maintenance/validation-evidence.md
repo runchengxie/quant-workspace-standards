@@ -34,7 +34,7 @@ python3 -B scripts/validation-receipt.py \
   --output "$DATA_ROOT/example/tasks/validation-attempt-01"
 ```
 
-The manifest is trusted executable input: review every command. Argument arrays run without a shell; pipes, expansion and variable assignments are not interpreted. Prepare a locked environment first and select its interpreter explicitly. Route caches through the owner's task-cache lifecycle outside source. List every provider checkout actually used, then make the integration check verify installed package and binary identities: listing a source alone cannot establish that the installed runtime came from it.
+The manifest is trusted executable input: review every command. The runner supplies no implicit shell; pipes, expansion and variable assignments are not interpreted. Windows `.cmd`/`.bat` entry points are rejected because Windows can implicitly interpret them through a shell; select the interpreter executable directly. An explicitly declared shell is executable plan content and requires review. Prepare a locked environment first and select its interpreter explicitly. Route caches through the owner's task-cache lifecycle outside source. List every provider checkout actually used, then make the integration check verify installed package and binary identities: listing a source alone cannot establish that the installed runtime came from it.
 
 Each source requires `locks`, a list of unique relative paths inside that checkout; use `[]` only when there is genuinely no lock. Each check requires explicit Boolean `required`, with at least one required check. Use `skip_reason` to retain an unavailable/out-of-scope check without execution. A required skip blocks validation; optional failures and skips remain visible. Unknown fields are rejected.
 
@@ -42,7 +42,7 @@ The tool continues after failures. `timeout_seconds` defaults to 1800 and accept
 
 ## Interpret the receipt
 
-The fresh output directory contains `receipt.json` and individual stdout/stderr logs. Evidence includes the plan, full Git revisions, dirty status including untracked files, lock SHA-256 hashes, tool and original plan hashes, Python/platform identity, exact arguments/cwd, timestamps and exit codes. Environment variables are not dumped. Paths, arguments and logs may nevertheless be private: do not pass secrets as arguments or publish unreviewed evidence. Unix directories use `0700` and new files `0600`; Windows uses the owner's private-data ACL policy.
+The fresh output directory contains `receipt.json` and individual stdout/stderr logs. Evidence includes the plan, full Git revisions, dirty status including untracked files and submodule changes regardless of submodule ignore configuration, lock SHA-256 hashes, tool and original plan hashes, Python/platform identity, exact arguments/cwd, timestamps and exit codes. Environment variables are not dumped. Paths, arguments and logs may nevertheless be private: do not pass secrets as arguments or publish unreviewed evidence. Unix directories use `0700` and new files `0600`; Windows uses the owner's private-data ACL policy.
 
 | Result | Meaning |
 | --- | --- |

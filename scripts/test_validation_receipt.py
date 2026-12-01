@@ -1,11 +1,13 @@
 """Synthetic Git repositories exercise evidence, failures and identity drift."""
 
 import json
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TOOL = Path(__file__).with_name('validation-receipt.py')
 
@@ -164,6 +166,34 @@ class ReceiptTest(unittest.TestCase):
         result, receipt = self.run_tool()
         self.assertEqual(result.returncode, 2)
         self.assertIsNone(receipt)
+
+    def test_git_submodule_ignore_cannot_hide_source_drift(self):
+        donor = self.root / 'donor'
+        donor.mkdir()
+        for args in [('init', '-q'), ('config', 'user.name', 'Fixture'),
+                     ('config', 'user.email', 'fixture@example.invalid')]:
+            subprocess.run(['git', '-C', str(donor), *args], check=True)
+        (donor / 'tracked').write_text('original')
+        subprocess.run(['git', '-C', str(donor), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(donor), 'commit', '-qm', 'child'], check=True)
+        self.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(donor), 'child')
+        self.git('commit', '-qam', 'submodule fixture')
+        self.git('config', 'submodule.child.ignore', 'all')
+        self.plan['checks'][0] = self.check('child-drift',
+            'from pathlib import Path; Path("child/tracked").write_text("changed")')
+        result, receipt = self.run_tool()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('source_identity_changed', receipt['blockers'])
+        self.assertIn('child', receipt['sources_after'][0]['status'])
+
+    def test_windows_batch_entrypoint_is_rejected_even_when_resolved_from_path(self):
+        spec = importlib.util.spec_from_file_location('validation_receipt', TOOL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.plan['checks'][0]['argv'] = ['fixture', '&', 'echo']
+        with patch.object(module.sys, 'platform', 'win32'), patch.object(module.shutil, 'which', return_value='C:/fixture.CMD'):
+            with self.assertRaisesRegex(ValueError, 'batch entry points'):
+                module.prepare(self.plan)
 
     def test_timeout_retains_failure_receipt(self):
         self.plan['checks'][0] = self.check('timeout', 'import time; time.sleep(5)', timeout_seconds=0.05)
