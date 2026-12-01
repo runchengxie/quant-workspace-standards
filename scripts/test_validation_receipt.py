@@ -95,6 +95,102 @@ class ReceiptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('source_not_clean', receipt['blockers'])
 
+    def test_hidden_index_flags_cannot_validate_modified_or_unchanged_tracked_source(self):
+        source = self.repo / 'source.py'
+        source.write_text('VALUE = "committed"\n')
+        self.git('add', 'source.py')
+        self.git('commit', '-qm', 'tracked source')
+        for flag in ('--assume-unchanged', '--skip-worktree'):
+            for modified in (False, True):
+                with self.subTest(flag=flag, modified=modified):
+                    self.git('update-index', flag, 'source.py')
+                    if modified:
+                        source.write_text('VALUE = "hidden modification"\n')
+                    try:
+                        self.assertEqual(self.git('status', '--porcelain'), '')
+                        self.output = self.root / (flag[2:] + str(modified))
+                        index_before = (self.repo / '.git/index').read_bytes()
+                        result, receipt = self.run_tool()
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(receipt['stage'], 'candidate')
+                        self.assertIn('source_index_flags_hide_content', receipt['blockers'])
+                        self.assertEqual(receipt['sources_before'][0]['hidden_index_entries'][0]['path'], 'source.py')
+                        self.assertEqual(self.git('ls-files', '-v', 'source.py')[0], 'h' if flag == '--assume-unchanged' else 'S')
+                        self.assertEqual((self.repo / '.git/index').read_bytes(), index_before)
+                    finally:
+                        self.git('update-index', '--no-assume-unchanged', '--no-skip-worktree', 'source.py')
+                        source.write_text('VALUE = "committed"\n')
+
+    def test_enabling_hidden_index_flags_during_check_blocks_validation(self):
+        self.plan['checks'][0] = self.check('hide-source',
+            'import subprocess; subprocess.run(["git", "update-index", "--assume-unchanged", "uv.lock"], check=True)')
+        result, receipt = self.run_tool()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('source_index_flags_hide_content', receipt['blockers'])
+        self.assertIn('source_identity_changed', receipt['blockers'])
+
+    def test_sparse_checkout_cannot_claim_complete_clean_source(self):
+        directory = self.repo / 'included'
+        directory.mkdir()
+        (directory / 'source.py').write_text('included\n')
+        omitted = self.repo / 'omitted'
+        omitted.mkdir()
+        (omitted / 'source.py').write_text('not checked out\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'sparse fixture')
+        self.git('sparse-checkout', 'set', '--cone', 'included')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        result, receipt = self.run_tool()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('source_index_flags_hide_content', receipt['blockers'])
+        self.assertTrue(any(e['path'] == 'omitted/source.py' for e in receipt['sources_before'][0]['hidden_index_entries']))
+
+    def test_nested_submodule_hidden_flags_block_validation(self):
+        donor = self.root / 'donor'
+        middle = self.root / 'middle'
+        for repo in (donor, middle):
+            repo.mkdir()
+            for args in [('init', '-q'), ('config', 'user.name', 'Fixture'),
+                         ('config', 'user.email', 'fixture@example.invalid')]:
+                subprocess.run(['git', '-C', str(repo), *args], check=True)
+            (repo / 'tracked').write_text('committed\n')
+            subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
+            subprocess.run(['git', '-C', str(repo), 'commit', '-qm', 'fixture'], check=True)
+        subprocess.run(['git', '-C', str(middle), '-c', 'protocol.file.allow=always',
+                        'submodule', 'add', '-q', str(donor), 'child'], check=True)
+        subprocess.run(['git', '-C', str(middle), 'commit', '-qam', 'nested fixture'], check=True)
+        self.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(middle), 'module')
+        self.git('-c', 'protocol.file.allow=always', 'submodule', 'update', '--init', '--recursive')
+        self.git('commit', '-qam', 'root submodule fixture')
+        nested = self.repo / 'module/child'
+        subprocess.run(['git', '-C', str(nested), 'update-index', '--assume-unchanged', 'tracked'], check=True)
+        (nested / 'tracked').write_text('hidden modification\n')
+        self.assertEqual(self.git('status', '--porcelain', '--ignore-submodules=none'), '')
+        for active in (True, False):
+            with self.subTest(active=active):
+                self.git('config', 'submodule.module.active', str(active).lower())
+                self.output = self.root / ('submodule-active-' + str(active))
+                result, receipt = self.run_tool()
+                self.assertEqual(result.returncode, 1)
+                if active:
+                    self.assertIn('source_index_flags_hide_content', receipt['blockers'])
+                    self.assertTrue(any(e['path'] == 'module/child/tracked' for e in receipt['sources_before'][0]['hidden_index_entries']))
+                else:
+                    self.assertIn('source_submodules_unavailable', receipt['blockers'])
+
+    def test_uninitialized_submodule_is_unavailable_source_evidence(self):
+        donor = self.root / 'donor'
+        donor.mkdir()
+        subprocess.run(['git', 'clone', '-q', str(self.repo), str(donor / 'source')], check=True)
+        self.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', str(donor / 'source'), 'module')
+        self.git('commit', '-qam', 'submodule fixture')
+        # Deinit only this test-owned fixture, never a workspace source.
+        self.git('submodule', 'deinit', 'module')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        result, receipt = self.run_tool()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('source_submodules_unavailable', receipt['blockers'])
+
     def test_commit_drift_even_when_clean_prevents_validation(self):
         self.plan['checks'][0] = self.check('commit',
             'import subprocess; subprocess.run(["git", "commit", "--allow-empty", "-qm", "new revision"], check=True)')

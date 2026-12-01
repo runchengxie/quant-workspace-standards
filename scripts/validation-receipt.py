@@ -29,7 +29,8 @@ def digest(path):
 
 
 def git(path, *args):
-    result = subprocess.run(['git', '-C', str(path), *args], capture_output=True, text=True)
+    result = subprocess.run(['git', '-C', str(path), *args], capture_output=True, text=True,
+                            env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'})
     if result.returncode:
         raise ValueError(f'Git evidence unavailable at {path}')
     return result.stdout.strip()
@@ -37,6 +38,13 @@ def git(path, *args):
 
 def snapshot(source):
     root = Path(source['path'])
+    # Git status deliberately trusts these index hints and can hide edits. Read
+    # them recursively without clearing flags or changing the shared index.
+    entries = git(root, 'ls-files', '-v', '-z', '--recurse-submodules').split('\0')
+    hidden = [{'flag': entry[0], 'path': entry[2:]} for entry in entries
+              if entry and (entry[0].islower() or entry[0] == 'S')]
+    unavailable = [line for line in git(root, 'submodule', 'status', '--recursive').splitlines()
+                   if line.startswith('-')]
     locks = {}
     for name in source['locks']:
         target = (root / name).resolve()
@@ -46,6 +54,8 @@ def snapshot(source):
     return {'id': source['id'], 'path': str(root),
             'revision': git(root, 'rev-parse', 'HEAD'),
             'status': git(root, 'status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none'),
+            'hidden_index_entries': hidden,
+            'unavailable_submodules': unavailable,
             'locks': locks}
 
 
@@ -195,6 +205,10 @@ def run(plan, output, manifest_sha, submitted_plan):
                 receipt['blockers'].append('source_identity_changed')
             if any(source['status'] for source in [*before, *after]):
                 receipt['blockers'].append('source_not_clean')
+            if any(source['hidden_index_entries'] for source in [*before, *after]):
+                receipt['blockers'].append('source_index_flags_hide_content')
+            if any(source['unavailable_submodules'] for source in [*before, *after]):
+                receipt['blockers'].append('source_submodules_unavailable')
         except (OSError, ValueError) as exc:
             receipt['sources_after'] = None
             receipt['blockers'].append('source_evidence_unavailable')
