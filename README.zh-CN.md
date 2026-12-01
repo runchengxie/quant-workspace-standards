@@ -25,6 +25,7 @@
 
 - [本地配置](docs/workspace-configuration.zh-CN.md)
 - [推送、清理与规范差异的只读检查](docs/maintenance/tools.zh-CN.md)
+- [本地验证回执与恢复证据](docs/maintenance/validation-evidence.zh-CN.md)
 - [行为评估结果与发现的问题](docs/maintenance/evaluation-2026-10-21.md)
 - [仓库结构与文档入口](docs/README.md)
 
