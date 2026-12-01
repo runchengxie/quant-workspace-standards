@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -60,6 +61,9 @@ def absolute_path(value, description):
 
 
 def prepare(raw):
+    # Resolve execution paths on a copy: Windows short names and symlink aliases
+    # must not rewrite the submitted plan retained for reproduction.
+    raw = copy.deepcopy(raw)
     checked_keys(raw, ['schema', 'sources', 'checks', 'evidence_kind'], 'plan')
     if raw.get('schema') != 'validation-plan.v1':
         raise ValueError('Expected validation-plan.v1')
@@ -151,7 +155,7 @@ def run_check(check, output):
     return record
 
 
-def run(plan, output, manifest_sha):
+def run(plan, output, manifest_sha, submitted_plan):
     before = [snapshot(source) for source in plan['sources']]
     if output.exists():
         raise ValueError('Output already exists; use a new task directory')
@@ -169,7 +173,7 @@ def run(plan, output, manifest_sha):
     receipt = {'schema': 'validation-receipt.v1', 'stage': 'candidate',
                'evidence_kind': plan.get('evidence_kind', 'local-validation'),
                'started_at': timestamp(), 'plan_sha256': manifest_sha,
-               'plan': plan,
+               'plan': submitted_plan,
                'tool_sha256': digest(Path(__file__)),
                'runtime': {'python': sys.version, 'platform': platform.platform()},
                'sources_before': before, 'checks': [], 'blockers': [],
@@ -214,8 +218,9 @@ def main():
     args = parser.parse_args()
     try:
         content = args.manifest.read_bytes()
-        plan = prepare(json.loads(content))
-        return run(plan, args.output.expanduser().resolve(), hashlib.sha256(content).hexdigest())
+        submitted_plan = json.loads(content)
+        plan = prepare(submitted_plan)
+        return run(plan, args.output.expanduser().resolve(), hashlib.sha256(content).hexdigest(), submitted_plan)
     except (OSError, ValueError, TypeError) as exc:
         print(f'Validation evidence unavailable: {exc}', file=sys.stderr)
         return 2

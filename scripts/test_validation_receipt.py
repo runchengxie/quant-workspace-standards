@@ -120,6 +120,15 @@ class ReceiptTest(unittest.TestCase):
         self.assertEqual(receipt['checks'][1]['status'], 'skipped')
         self.assertEqual(receipt['plan'], self.plan)
 
+    def test_submitted_plan_preserves_path_aliases_but_execution_records_resolved_paths(self):
+        self.plan['sources'][0]['path'] += '/.'
+        self.plan['checks'][0]['cwd'] += '/.'
+        result, receipt = self.run_tool()
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(receipt['plan'], self.plan)
+        self.assertEqual(receipt['checks'][0]['cwd'], str(self.repo.resolve()))
+        self.assertEqual(receipt['sources_before'][0]['path'], str(self.repo.resolve()))
+
     def test_missing_lock_or_unknown_stage_rejected_before_execution(self):
         self.plan['stage'] = 'deployed'
         result, receipt = self.run_tool()
