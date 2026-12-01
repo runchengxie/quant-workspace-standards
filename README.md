@@ -25,6 +25,7 @@ For recurring repository maintenance, use [repo-maintenance](scripts/repo-mainte
 
 - [Local setup](docs/workspace-configuration.md)
 - [Read-only push, cleanup and standards checks](docs/maintenance/tools.en.md)
+- [Local validation receipts and recovery evidence](docs/maintenance/validation-evidence.md)
 - [Behavioral evaluation and observed results](docs/maintenance/evaluation-2026-10-21.md)
 - [Repository and documentation guide](docs/README.md)
 
