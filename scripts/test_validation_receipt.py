@@ -260,6 +260,23 @@ class ReceiptTest(unittest.TestCase):
         result, receipt = self.run_tool()
         self.assertEqual(result.returncode, 2)
 
+    def test_other_worktree_git_metadata_and_bare_outputs_are_rejected_before_execution(self):
+        other = self.root / 'other'
+        bare = self.root / 'bare.git'
+        subprocess.run(['git', 'clone', '-q', str(self.repo), str(other)], check=True)
+        subprocess.run(['git', 'init', '--bare', '-q', str(bare)], check=True)
+        marker = self.root / 'must-not-run'
+        self.plan['checks'][0] = self.check('must-not-run',
+            f'from pathlib import Path; Path({str(marker)!r}).write_text("executed")')
+        for base in (other, other / '.git', bare):
+            with self.subTest(destination=str(base)):
+                self.output = base / 'new-parent' / 'new-output'
+                result, receipt = self.run_tool()
+                self.assertEqual(result.returncode, 2)
+                self.assertIsNone(receipt)
+                self.assertFalse(self.output.parent.exists())
+                self.assertFalse(marker.exists())
+
     def test_no_required_checks_is_invalid(self):
         self.plan['checks'][0]['required'] = False
         result, receipt = self.run_tool()
