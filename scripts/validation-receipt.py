@@ -169,14 +169,14 @@ def run(plan, output, manifest_sha, submitted_plan):
     before = [snapshot(source) for source in plan['sources']]
     if output.exists():
         raise ValueError('Output already exists; use a new task directory')
-    # Refuse generated evidence inside any checkout, including the tool checkout.
+    # A Git directory is discoverable from worktrees, metadata and bare repos.
     ancestor = output.parent
     while not ancestor.exists():
         ancestor = ancestor.parent
-    probe = subprocess.run(['git', '-C', str(ancestor), 'rev-parse', '--is-inside-work-tree'],
+    probe = subprocess.run(['git', '-C', str(ancestor), 'rev-parse', '--absolute-git-dir'],
                            capture_output=True, text=True)
-    if probe.returncode == 0 and probe.stdout.strip() == 'true':
-        raise ValueError('Output must be outside source repositories')
+    if probe.returncode == 0:
+        raise ValueError('Output must be outside Git worktrees and repository metadata')
     if any(output.is_relative_to(Path(source['path'])) for source in plan['sources']):
         raise ValueError('Output must be outside source repositories')
     output.mkdir(parents=True, mode=0o700, exist_ok=False)

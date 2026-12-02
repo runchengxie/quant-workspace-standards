@@ -6,7 +6,7 @@ Use `scripts/validation-receipt.py` when local validation is the quality gate. I
 
 ## Run a check plan
 
-Resolve workspace roots first. Save plans and results outside repositories under a new consumer-owned task directory. JSON paths below are placeholders: shell variables inside JSON are not expanded.
+Resolve workspace roots first. Save plans and results outside repositories under a new consumer-owned task directory. Output is rejected inside any discoverable Git worktree, Git metadata directory or bare repository, including repositories not declared as sources. JSON paths below are placeholders: shell variables inside JSON are not expanded.
 
 ```json
 {
